@@ -15,6 +15,17 @@ dates. No private Search Console, analytics, or user-site evidence was used.
 
 The pre-existing [Amplitude funnel documentation](https://amplitude.com/docs/analytics/charts/funnel-analysis/funnel-analysis-interpret) and [Microsoft metric-interpretation paper](https://www.microsoft.com/en-us/research/wp-content/uploads/2020/08/2017-08-KDDMetricInterpretationPitfalls.pdf) remain the foundations for cohort/order/window and ratio interpretation. Today's experiment does not newly validate those providers or estimate a causal effect.
 
+## Canonical inspection details
+
+Sample affected and unaffected pages across templates and search engines.
+Capture final URL and HTTP status, directives, header canonical, original and
+rendered heads, sitemap/internal links, and capture time. Derive the intended
+mapping from duplicate content or a compatible superset, not URL syntax.
+Inspect conflicting signals and check if the intended target is available.
+Do not make everything self-canonical; legitimate duplicates may share one
+target. Recrawl requests guarantee neither indexing nor recovery time.
+Production edits and recrawl requests require separate authorization.
+
 ## Original bounded experiment
 
 `reproduce.py` uses Python's standard-library HTML parser on generated, well-formed
