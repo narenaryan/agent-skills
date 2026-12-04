@@ -5,18 +5,27 @@ import unittest
 
 
 @dataclass(frozen=True)
+class ExpectedPurchase:
+    transaction_id: str
+    item_value_minor: int  # Ledger's normalized item value, excluding tax/shipping.
+    currency: str
+
+
+@dataclass(frozen=True)
 class Capture:
     receipt: str  # Known from controlled test; not inferred from transaction ID.
     transaction_id: str | None
     value_minor: int = 1500
     currency: str = "USD"
+    tax_minor: int = 0   # Reported separately, not included in purchase value.
 
 
 def audit(eligible_orders, captures):
     """Inputs already scoped to one property, matured cohort and consent rule."""
-    if any(not tx or not tx.strip() for tx in eligible_orders.values()):
+    expected_ids = {receipt: order.transaction_id for receipt, order in eligible_orders.items()}
+    if any(not tx or not tx.strip() for tx in expected_ids.values()):
         raise ValueError("The order-to-ID mapping must be nonempty")
-    if len(set(eligible_orders.values())) != len(eligible_orders):
+    if len(set(expected_ids.values())) != len(expected_ids):
         raise ValueError("The intended mapping must be unique")
     missing_ids = set()
     receipts_by_id = defaultdict(set)
@@ -31,9 +40,15 @@ def audit(eligible_orders, captures):
         receipts_by_id[tx].add(row.receipt)
         pairs[pair] += 1
         payloads_by_pair[pair].add((row.currency, row.value_minor))
-    expected = set(eligible_orders.items())
+    expected = set(expected_ids.items())
     observed = set(pairs)
+    value_conflicts = set()
+    for receipt, tx in expected & observed:
+        order = eligible_orders[receipt]
+        if payloads_by_pair[(receipt, tx)] != {(order.currency, order.item_value_minor)}:
+            value_conflicts.add((receipt, tx))
     return {
+        "order_value_conflicts": value_conflicts,
         "unmatched_orders": expected - observed,
         "unmatched_captures": observed - expected,
         "invalid_id_receipts": missing_ids,
@@ -45,8 +60,11 @@ def audit(eligible_orders, captures):
 
 class ReconciliationCases(unittest.TestCase):
     def setUp(self):
-        self.orders = {"north/001": "north:001", "south/001": "south:001"}
-        self.a, self.b = (Capture(r, tx) for r, tx in self.orders.items())
+        self.orders = {
+            "north/001": ExpectedPurchase("north:001", 1500, "USD"),
+            "south/001": ExpectedPurchase("south:001", 1500, "USD"),
+        }
+        self.a, self.b = (Capture(r, order.transaction_id) for r, order in self.orders.items())
 
     def test_equal_counts_hide_missing_purchase(self):
         rows = [self.a, self.a]
@@ -98,10 +116,32 @@ class ReconciliationCases(unittest.TestCase):
             result = audit(self.orders, [Capture("north/001", wrong), self.b])
             self.assertEqual({("north/001", "north:001")}, result["unmatched_orders"])
 
+    def test_single_tax_inclusive_value_conflicts_with_ledger(self):
+        row = Capture("north/001", "north:001", value_minor=1620)
+        result = audit(self.orders, [row, self.b])
+        self.assertEqual({("north/001", "north:001")}, result["order_value_conflicts"])
+        self.assertEqual(set(), result["conflicting_payloads"])
+        self.assertEqual(set(), result["unmatched_orders"])
+
+    def test_identical_wrong_repeats_still_conflict_with_ledger(self):
+        row = Capture("north/001", "north:001", value_minor=1620)
+        result = audit(self.orders, [row, row, self.b])
+        self.assertEqual({("north/001", "north:001")}, result["order_value_conflicts"])
+        self.assertEqual({("north/001", "north:001")}, result["repeated_pairs"])
+        self.assertEqual(set(), result["conflicting_payloads"])
+
+    def test_separately_reported_tax_keeps_item_value_aligned(self):
+        row = Capture("north/001", "north:001", value_minor=1500, tax_minor=120)
+        self.assertTrue(all(not findings for findings in audit(self.orders, [row, self.b]).values()))
+
+    def test_correct_number_wrong_currency_conflicts_with_ledger(self):
+        row = Capture("north/001", "north:001", currency="EUR")
+        self.assertEqual({("north/001", "north:001")}, audit(self.orders, [row, self.b])["order_value_conflicts"])
+
     def test_reject_invalid_intended_mapping(self):
         for invalid in ({"a": "same", "b": "same"}, {"a": ""}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                audit(invalid, [])
+                audit({r: ExpectedPurchase(tx, 1500, "USD") for r, tx in invalid.items()}, [])
 
 
 if __name__ == "__main__":

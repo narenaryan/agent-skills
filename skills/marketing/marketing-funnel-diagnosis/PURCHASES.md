@@ -8,7 +8,10 @@ not, or use the ledger alone to claim attribution recovered.
    collection sources, reporting lag and consent scope. Start with authorized
    read-only evidence; keep immature periods or expected exclusions separate.
    Treat refunds as a separate event/amount, not as a second purchase. Compare
-   value in the same currency and on the same tax/shipping basis.
+   value in the same currency and on the same tax/shipping basis. GA4 purchase
+   value sums item price times quantity, excluding tax and shipping. An order
+   charged 16.20 USD (15.00 item value + 1.20 tax) should report 15.00 as
+   purchase value and 1.20 separately as tax.
 2. From the paid-order ledger derive the intended transaction ID for each
    eligible order. If order numbers repeat across storefronts, namespace the
    IDs before collection, consistently across sources. Do not strip meaningful
@@ -21,7 +24,9 @@ not, or use the ledger alone to claim attribution recovered.
    ambiguous; raw capture with known test receipts can distinguish it from a
    retry. An extra event might reflect a window, sandbox, or scope mismatch;
    don't call it fraud. If the event can't be linked independently, don't
-   guess which order produced it.
+   guess which order produced it. After a corroborated match, compare the
+   captured currency and value against the normalized ledger fields as a
+   separate check. Identical retries can all carry the wrong amount.
 4. Compare the captured payload and processed result separately. Google's
    web gtag.js validation guide says a second ecommerce event with the
    same transaction ID is ignored even if its values changed. Do not assume a
@@ -39,6 +44,8 @@ Reviewed December 4, 2026. Google’s [transaction ID guidance](https://support.
 covers nonempty, order-specific IDs and web deduplication.
 [Validate ecommerce setup](https://developers.google.com/analytics/devguides/collection/ga4/validate-ecommerce)
 describes repeat delivery not correcting changed values.
+[GA4 purchase parameters](https://developers.google.com/analytics/devguides/collection/ga4/reference/events#purchase)
+specifies what goes into purchase value.
 [Web purchase diagnostics](https://support.google.com/analytics/answer/16729583)
 documents missing/invalid IDs, reuse across user identifiers and source overlap.
 [Data Manager API: send events](https://developers.google.com/data-manager/api/devguides/events/analytics/online/send-events)
@@ -54,6 +61,7 @@ python3 skills/marketing/marketing-funnel-diagnosis/reconcile_purchases.py
 It models local capture arithmetic and joins, not GA4 processing. For
 example, two eligible orders and two captures pass a row-count comparison
 even when both captures are for the first order. The fixture keeps missing,
-extra and conflicting evidence visible. Its controlled receipt key is already
+extra and conflicting evidence visible. It compares the already normalized
+ledger value, not the total charged and not the provider’s reported revenue. Its controlled receipt key is already
 known; a real capture without such a key needs independent corroboration.
 No live analytics data, attribution, retention or revenue uplift was tested.
